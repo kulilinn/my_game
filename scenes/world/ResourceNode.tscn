@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://scenes/world/ResourceNode.gd" type="Script" id="1_node"]
+
+[node name="ResourceNode" type="Node2D"]
+script = ExtResource("1_node")

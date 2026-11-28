@@ -1,0 +1,63 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource path="res://scenes/world/World.gd" type="Script" id="1_world"]
+[ext_resource path="res://scenes/world/FrontierDefense.gd" type="Script" id="2_defense"]
+[ext_resource path="res://scenes/world/CoreBeacon.gd" type="Script" id="3_beacon"]
+[ext_resource path="res://scenes/world/FrontierInteractions.gd" type="Script" id="4_interactions"]
+
+[node name="World" type="Node2D"]
+script = ExtResource("1_world")
+
+[node name="GroundLayer" type="Node2D" parent="."]
+metadata/_description = "64x48 ground placeholder layer"
+
+[node name="ObstacleLayer" type="Node2D" parent="."]
+metadata/_description = "Cliff and river collision placeholder layer"
+
+[node name="DecorLayer" type="Node2D" parent="."]
+metadata/_description = "Forest, ruins and riverbank decoration placeholder layer"
+
+[node name="Entities" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="CoreBeacon" type="Node2D" parent="Entities"]
+script = ExtResource("3_beacon")
+
+[node name="Markers" type="Node2D" parent="."]
+
+[node name="CoreMarker" type="Marker2D" parent="Markers"]
+position = Vector2(864, 768)
+metadata/coordinate = Vector2i(27, 24)
+
+[node name="DwarfMarker" type="Marker2D" parent="Markers"]
+position = Vector2(800, 768)
+metadata/coordinate = Vector2i(25, 24)
+
+[node name="SpawnPointA" type="Marker2D" parent="Markers"]
+position = Vector2(1920, 768)
+metadata/coordinate = Vector2i(60, 24)
+
+[node name="SpawnPointB" type="Marker2D" parent="Markers"]
+position = Vector2(864, 96)
+metadata/coordinate = Vector2i(27, 3)
+
+[node name="SpawnPointC" type="Marker2D" parent="Markers"]
+position = Vector2(1856, 1344)
+metadata/coordinate = Vector2i(58, 42)
+
+[node name="BridgeWaypoint" type="Marker2D" parent="Markers"]
+position = Vector2(1440, 1184)
+metadata/coordinate = Vector2i(45, 37)
+
+[node name="FarmOrigin" type="Marker2D" parent="Markers"]
+position = Vector2(672, 832)
+metadata/coordinate = Vector2i(21, 26)
+
+[node name="DayNightModulate" type="CanvasModulate" parent="."]
+color = Color(1, 1, 1, 1)
+
+[node name="FrontierDefense" type="Node" parent="."]
+script = ExtResource("2_defense")
+
+[node name="FrontierInteractions" type="Node2D" parent="."]
+script = ExtResource("4_interactions")

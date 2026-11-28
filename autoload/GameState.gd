@@ -12,10 +12,45 @@ signal inventory_changed(items: Dictionary)
 signal phase_changed(new_phase: int)
 signal party_changed(slots: Array[Dictionary])
 signal loot_changed(items: Array[Dictionary])
+signal world_state_changed(state: Dictionary)
+
+# P0 frontier runtime state. The original camp, dungeon and battle fields
+# remain below for backwards compatibility with the existing multiplayer demo.
+var day: int = 1
+var time: float = 0.0
+var world_phase: String = "morning"
+var player_state: Dictionary = {
+    "health": 100.0,
+    "max_health": 100.0,
+    "stamina": 100.0,
+    "max_stamina": 100.0,
+    "facing": Vector2.DOWN,
+    "selected_tool": "wood_club",
+}
+var resource_nodes: Array[Dictionary] = []
+var placed_buildings: Array[Dictionary] = []
+var raid_state: Dictionary = {
+    "night": 0,
+    "active": false,
+    "enemies_remaining": 0,
+    "core_health": 300,
+}
+var quest_flags: Dictionary = {}
 
 var phase: int = Phase.CAMP
 var farm_plots: Array[Dictionary] = []
 var inventory: Dictionary = {
+	"wood": 0,
+	"stone": 0,
+	"ore": 0,
+	"fish": 0,
+	"meat": 0,
+	"pelt": 0,
+	"essence": 0,
+	"wheat": 0,
+	"herb": 0,
+	"wheat_seed": 0,
+	"herb_seed": 0,
     "healing_herb": 0,
     "mana_mushroom": 0,
     "lure_fruit": 0,
@@ -38,6 +73,47 @@ func _ready() -> void:
     _build_demo_data()
     _initialize_farm()
     _initialize_party()
+    _emit_world_state()
+
+func set_world_clock(new_day: int, new_time: float, new_phase: String) -> void:
+    if not _is_authority():
+        return
+    day = maxi(1, new_day)
+    time = maxf(0.0, new_time)
+    world_phase = new_phase
+    _emit_world_state()
+
+func update_player_state(values: Dictionary) -> void:
+    if not _is_authority():
+        return
+    for key: String in values.keys():
+        player_state[key] = values[key]
+    _emit_world_state()
+
+func set_raid_state(values: Dictionary) -> void:
+    if not _is_authority():
+        return
+    for key: String in values.keys():
+        raid_state[key] = values[key]
+    _emit_world_state()
+
+func set_quest_flag(flag: String, value: Variant = true) -> void:
+    if not _is_authority() or flag.is_empty():
+        return
+    quest_flags[flag] = value
+    _emit_world_state()
+
+func _emit_world_state() -> void:
+    world_state_changed.emit({
+        "day": day,
+        "time": time,
+        "phase": world_phase,
+        "player_state": player_state.duplicate(true),
+        "resource_nodes": resource_nodes.duplicate(true),
+        "placed_buildings": placed_buildings.duplicate(true),
+        "raid_state": raid_state.duplicate(true),
+        "quest_flags": quest_flags.duplicate(true),
+    })
 
 func _process(delta: float) -> void:
     if not _is_authority():

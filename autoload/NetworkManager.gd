@@ -121,7 +121,7 @@ func _submit_farm_interaction(index: int, crop_key: String) -> void:
 	if gs != null and gs.has_method("interact_farm"):
 		gs.call("interact_farm", index, sender, crop_key)
 func send_position(position: Vector2) -> void:
-	if multiplayer.multiplayer_peer == null:
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		position_received.emit(get_local_peer_id(), position)
 		return
 	if is_host:

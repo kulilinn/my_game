@@ -73,12 +73,26 @@ func _build_ui() -> void:
 	join_button.size = Vector2(220, 54)
 	join_button.pressed.connect(_join_host)
 	panel.add_child(join_button)
+	var new_game := Button.new()
+	new_game.text = "开始新游戏"
+	new_game.position = Vector2(80, 392)
+	new_game.size = Vector2(472, 40)
+	new_game.pressed.connect(_start_frontier)
+	panel.add_child(new_game)
 	status_label = Label.new()
 	status_label.text = "请选择种族并创建或加入房间。"
 	status_label.position = Vector2(50, 430)
 	status_label.size = Vector2(532, 32)
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	panel.add_child(status_label)
+
+func _start_frontier() -> void:
+	NetworkManager.disconnect_session()
+	NetworkManager.configure_local_identity(name_edit.text, "人类")
+	ProductionSystem.clear_buildings()
+	GameState.inventory.clear()
+	SurvivalSystem.reset_day()
+	get_tree().change_scene_to_file("res://scenes/world/World.tscn")
 
 func _identity() -> void:
 	var nm := get_node_or_null("/root/NetworkManager")
@@ -93,7 +107,7 @@ func _create_host() -> void:
 	if nm == null or not bool(nm.call("create_host", PORT)):
 		status_label.text = "创建房间失败"
 		return
-	nm.call("change_scene_for_all", "res://scenes/camp/Camp.tscn")
+	nm.call("change_scene_for_all", "res://scenes/world/World.tscn")
 
 func _join_host() -> void:
 	_identity()

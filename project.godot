@@ -19,6 +19,9 @@ config/features=PackedStringArray("4.7")
 NetworkManager="*res://autoload/NetworkManager.gd"
 GameState="*res://autoload/GameState.gd"
 DiceRoller="*res://autoload/DiceRoller.gd"
+ProductionSystem="*res://autoload/ProductionSystem.gd"
+ProductionOverlay="*res://autoload/ProductionOverlay.gd"
+SurvivalSystem="*res://systems/SurvivalSystem.gd"
 
 [display]
 
