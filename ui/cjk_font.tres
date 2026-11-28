@@ -1,0 +1,5 @@
+[gd_resource type="SystemFont" format=3]
+
+[resource]
+font_names = PackedStringArray("Microsoft YaHei", "微软雅黑", "SimHei", "Noto Sans CJK SC", "sans-serif")
+allow_system_fallback = true
