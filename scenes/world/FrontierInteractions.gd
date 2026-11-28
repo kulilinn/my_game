@@ -49,8 +49,10 @@ func _process(delta: float) -> void:
 		return
 	elapsed += delta
 	if farm_system != null:
+		farm_system.set_inventory(survival.inventory)
 		farm_system.tick(delta, elapsed)
 	if fishing_system != null:
+		fishing_system.inventory = survival.inventory
 		fishing_system.set_stamina(int(survival.stamina), int(survival.max_stamina))
 		fishing_system.tick(delta, elapsed)
 	if fishing_system != null and int(fishing_system.get("state")) == 2:

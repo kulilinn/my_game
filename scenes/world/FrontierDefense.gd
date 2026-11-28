@@ -46,6 +46,8 @@ func _bind_world() -> void:
 	add_child(hud)
 	combat.setup(player, world.get_node("Entities"), core)
 	player.bind_frontier_controls(survival, _swing_weapon)
+	if player.has_signal("interaction_performed"):
+		player.interaction_performed.connect(_interaction_feedback)
 	survival.inventory_changed.connect(_equip_weapon)
 	_equip_weapon(survival.inventory)
 	var markers := {}
@@ -170,6 +172,13 @@ func _inventory_changed(items: Dictionary) -> void:
 	previous_essence = essence
 	if gained > 0:
 		journal.record("collect", "essence", gained)
+
+func _interaction_feedback(_target: Node, result: Variant) -> void:
+	if hud == null or not result is Dictionary:
+		return
+	var message := String((result as Dictionary).get("message", ""))
+	if not message.is_empty():
+		hud.notify(message)
 
 func _building_placed(record: Dictionary) -> void:
 	journal.record("build", record.building_id)
