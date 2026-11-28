@@ -126,6 +126,7 @@ func interact(index: int, crop_key: String = "wheat", action: String = "auto", n
 			if int(inventory.get(seed, 0)) < 1:
 				return _fail("缺少%s" % String(crop.get("name", "种子")))
 			inventory[seed] = int(inventory.get(seed, 0)) - 1
+			_notify_inventory()
 			plot["crop_key"] = crop_key if CROPS.has(crop_key) else "wheat"
 			_set_state(plot, "planted")
 			plot["planted_at"] = _clock_seconds
@@ -150,6 +151,7 @@ func interact(index: int, crop_key: String = "wheat", action: String = "auto", n
 			inventory[output] = int(inventory.get(output, 0)) + amount
 			var seed_key := String(ready_crop.get("seed", "wheat_seed"))
 			inventory[seed_key] = int(inventory.get(seed_key, 0)) + 1
+			_notify_inventory()
 			plot = _new_plot(index)
 			var result := _commit(index, plot, "harvested", "收获%s ×%d" % [String(ready_crop.get("name", "作物")), amount])
 			result["item"] = output
@@ -175,6 +177,11 @@ func _spend_stamina(amount: int) -> bool:
 	if survival == null:
 		return true
 	return bool(survival.call("spend_stamina", amount))
+
+func _notify_inventory() -> void:
+	var survival := get_node_or_null("/root/SurvivalSystem")
+	if survival != null and survival.has_signal("inventory_changed"):
+		survival.inventory_changed.emit(survival.inventory_snapshot())
 
 func _set_state(plot: Dictionary, state: String) -> void:
 	plot["state"] = state

@@ -65,6 +65,7 @@ func interact(now_seconds: float = -1.0) -> Dictionary:
 				return {"ok": false, "state": "bite", "message": "体力不足"}
 			stamina -= cast_stamina_cost
 			inventory["fish"] = int(inventory.get("fish", 0)) + 1
+			_notify_inventory()
 			state = State.IDLE
 			fishing_state_changed.emit("caught", "钓到生鱼 ×1")
 			catch_completed.emit("fish", 1)
@@ -99,3 +100,8 @@ func _fail_cast(message: String) -> void:
 	bite_deadline = 0.0
 	stamina = maxi(0, stamina - 1)
 	fishing_state_changed.emit("missed", message)
+
+func _notify_inventory() -> void:
+	var survival := get_node_or_null("/root/SurvivalSystem")
+	if survival != null and survival.has_signal("inventory_changed"):
+		survival.inventory_changed.emit(survival.inventory_snapshot())
