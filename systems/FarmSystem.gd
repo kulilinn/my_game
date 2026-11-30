@@ -51,14 +51,23 @@ var inventory: Dictionary = {}
 var _clock_seconds: float = 0.0
 
 func _ready() -> void:
-	setup(9, inventory)
+	setup(0, inventory)
 
-func setup(plot_count: int = 9, shared_inventory: Dictionary = {}) -> void:
+func setup(plot_count: int = 0, shared_inventory: Dictionary = {}) -> void:
 	inventory = shared_inventory
 	plots.clear()
 	for index in maxi(0, plot_count):
 		plots.append(_new_plot(index))
 	_broadcast()
+
+func add_plot(position: Vector2, crop_key: String = "wheat") -> int:
+	var index := plots.size()
+	var plot := _new_plot(index)
+	plot["position"] = position
+	plot["crop_key"] = crop_key if CROPS.has(crop_key) else "wheat"
+	plots.append(plot)
+	_broadcast()
+	return index
 
 func set_inventory(shared_inventory: Dictionary) -> void:
 	inventory = shared_inventory
@@ -66,6 +75,7 @@ func set_inventory(shared_inventory: Dictionary) -> void:
 func _new_plot(index: int) -> Dictionary:
 	return {
 		"index": index,
+		"position": Vector2.ZERO,
 		"state": STATE_NAMES[PlotState.EMPTY],
 		"status": STATE_NAMES[PlotState.EMPTY],
 		"crop_key": "",

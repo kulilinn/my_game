@@ -88,10 +88,9 @@ func _build_ui() -> void:
 
 func _start_frontier() -> void:
 	NetworkManager.disconnect_session()
-	NetworkManager.configure_local_identity(name_edit.text, "人类")
+	_identity()
 	ProductionSystem.clear_buildings()
-	GameState.inventory.clear()
-	SurvivalSystem.reset_day()
+	SurvivalSystem.start_new_run()
 	get_tree().change_scene_to_file("res://scenes/world/World.tscn")
 
 func _identity() -> void:

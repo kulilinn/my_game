@@ -43,6 +43,13 @@ func _run() -> void:
 	_check(fishing.state == FishingSystem.State.BITE, "bite")
 	_check(fishing.interact(0.0).get("ok", false), "catch")
 	_check(int(survival.inventory.get("fish", 0)) == 1, "fish output")
+	fishing.min_wait_seconds = 2.0
+	fishing.max_wait_seconds = 2.0
+	fishing.cast(10.0)
+	var late_reel := fishing.interact(15.0)
+	_check(late_reel.get("state") == "missed" and fishing.state == FishingSystem.State.IDLE, "a late frame cannot reopen an expired bite window")
+	fishing.tick(0.0, 16.0)
+	_check(fishing.stamina == 94 and int(survival.inventory.fish) == 1, "expired cast charges one stamina and gives no fish")
 
 	production.clear_buildings()
 	_check(production.craft("wood_club").get("ok", false), "craft club")

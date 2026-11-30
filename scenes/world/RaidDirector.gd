@@ -90,7 +90,7 @@ func _enemy_despawned(id: int) -> void:
 		call_deferred("_fail_missing_enemy", id)
 
 func _fail_missing_enemy(id: int) -> void:
-	if active and _enemies.has(id):
+	if is_inside_tree() and active and _enemies.has(id):
 		fail("敌军失去踪迹，返回清晨重新布防")
 
 func _finish_night() -> void:

@@ -11,6 +11,8 @@ const AMBER := Color("#eec77b")
 const DANGER := Color("#ff9b87")
 const PHASE_NAMES := {"day": "白昼", "morning": "清晨", "dawn": "清晨", "dusk": "黄昏", "night": "夜间"}
 const SOUND_RATE := 22050
+const MATERIAL_IDS := ["wood", "stone", "ore", "herb", "pelt", "essence", "fish", "wheat_seed"]
+const MATERIAL_NAMES := {"wood": "木材", "stone": "石材", "ore": "矿石", "herb": "草药", "pelt": "兽皮", "essence": "精华", "fish": "生鱼", "wheat_seed": "种子"}
 
 @onready var overlay: Control = $Overlay
 @onready var shade: ColorRect = $ResultLayer/Shade
@@ -18,6 +20,12 @@ var calendar: Label
 var health: ProgressBar
 var energy: ProgressBar
 var core: Label
+var materials_panel: PanelContainer
+var resource_back: TextureRect
+var materials_icons: HBoxContainer
+var materials_counts: HBoxContainer
+var material_labels: Dictionary = {}
+var material_icon_controls: Dictionary = {}
 var quest_title: Label
 var quest_detail: Label
 var raid_banner: PanelContainer
@@ -25,6 +33,11 @@ var raid_text: Label
 var hint: Label
 var notice: Label
 var slots: HBoxContainer
+var action_grid: GridContainer
+var action_shelf: TextureRect
+var action_buttons: Array[Button] = []
+var action_icons: Array[TextureRect] = []
+var inventory_panel: InventoryPanel
 var slot_names: Array = []
 var selected_slot := -1
 var selected_style: StyleBoxFlat
@@ -45,8 +58,10 @@ func _ready() -> void:
 	selected_style = _style(Color("#4b4532"), AMBER, 5, 2)
 	idle_style = _style(INK, EDGE, 5)
 	_build_vitals()
+	_build_materials()
 	_build_quest()
 	_build_status()
+	_build_action_grid()
 	_build_result()
 	_build_audio()
 
@@ -143,7 +158,7 @@ func _bottom_label(bottom: float, color: Color, font_size: int) -> Label:
 	return label
 
 func _build_status() -> void:
-	raid_banner = _panel(overlay, Control.PRESET_CENTER_TOP, Rect2(-112, 14, 224, 0))
+	raid_banner = _panel(overlay, Control.PRESET_CENTER_TOP, Rect2(-112, 66, 224, 0))
 	raid_banner.add_theme_stylebox_override("panel", _style(Color("#432724ed"), Color("#b86852"), 6))
 	raid_text = _label(16, DANGER)
 	raid_banner.add_child(raid_text)
@@ -158,6 +173,146 @@ func _build_status() -> void:
 	slots.offset_bottom = -13
 	slots.alignment = BoxContainer.ALIGNMENT_CENTER
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slots.visible = false
+
+func _build_action_grid() -> void:
+	action_shelf = TextureRect.new()
+	action_shelf.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	action_shelf.offset_left = 16
+	action_shelf.offset_top = -190
+	action_shelf.offset_right = 208
+	action_shelf.offset_bottom = -10
+	action_shelf.texture = ArtLibrary.runtime_texture("res://art/frontier/action_shelf.png")
+	action_shelf.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	action_shelf.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	action_shelf.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	action_shelf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(action_shelf)
+	action_grid = GridContainer.new()
+	action_grid.columns = 3
+	action_grid.add_theme_constant_override("h_separation", 4)
+	action_grid.add_theme_constant_override("v_separation", 4)
+	action_grid.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	action_grid.offset_left = 16
+	action_grid.offset_top = -190
+	action_grid.offset_right = 202
+	action_grid.offset_bottom = -14
+	overlay.add_child(action_grid)
+	for index in 9:
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(58, 54)
+		button.focus_mode = Control.FOCUS_NONE
+		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.add_theme_font_size_override("font_size", 12)
+		button.add_theme_stylebox_override("normal", _style(Color("19242144"), Color("9c693f66"), 4))
+		button.add_theme_stylebox_override("hover", _style(Color("f2cf7655"), AMBER, 4))
+		button.add_theme_stylebox_override("pressed", _style(Color("4b453299"), AMBER, 4))
+		button.tooltip_text = "空操作栏位" if index > 2 else ""
+		button.text = ""
+		var center := CenterContainer.new()
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var icon := TextureRect.new()
+		icon.custom_minimum_size = Vector2(28, 28)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center.add_child(icon)
+		button.add_child(center)
+		action_grid.add_child(button)
+		action_buttons.append(button)
+		action_icons.append(icon)
+	_set_action_button(0, "", "res://art/vendor/meadowkeep/icons/png/16/gear.png", "建造 · 打开建造菜单")
+	_set_action_button(1, "", "res://art/vendor/meadowkeep/icons/png/16/chest.png", "背包 · 切换装备、使用食物或药材")
+	_set_action_button(2, "", "", "开垦 · 装备木锄，在空地按 E 开垦")
+	action_icons[2].texture = ArtLibrary.icon_texture("hoe")
+	action_buttons[0].pressed.connect(_open_build_menu)
+	action_buttons[1].pressed.connect(_toggle_inventory)
+	action_buttons[2].pressed.connect(_equip_hoe)
+	inventory_panel = InventoryPanel.new()
+	inventory_panel.name = "BackpackPanel"
+	inventory_panel.add_theme_stylebox_override("panel", _style(INK, EDGE, 8))
+	var bag_theme := Theme.new()
+	bag_theme.set_stylebox("pressed", "Button", selected_style)
+	bag_theme.set_stylebox("hover_pressed", "Button", selected_style)
+	bag_theme.set_stylebox("normal", "Button", idle_style)
+	bag_theme.set_stylebox("disabled", "Button", _style(Color("#28322f"), EDGE, 5))
+	bag_theme.set_color("font_disabled_color", "Button", MUTED)
+	inventory_panel.theme = bag_theme
+	inventory_panel.custom_minimum_size = Vector2(360, 250)
+	inventory_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	inventory_panel.offset_left = 16
+	inventory_panel.offset_top = -484
+	inventory_panel.offset_right = 376
+	inventory_panel.offset_bottom = -198
+	inventory_panel.visible = false
+	overlay.add_child(inventory_panel)
+	SurvivalSystem.action_feedback.connect(notify.unbind(1))
+
+func _set_action_button(index: int, text: String, icon_path: String, tooltip: String) -> void:
+	var button := action_buttons[index]
+	button.text = text
+	button.tooltip_text = tooltip
+	action_icons[index].texture = ArtLibrary.runtime_texture(icon_path) if not icon_path.is_empty() else null
+
+func _open_build_menu() -> void:
+	ProductionOverlay.call("_open_category", "construction")
+
+func _toggle_inventory() -> void:
+	inventory_panel.visible = not inventory_panel.visible
+
+func _equip_hoe() -> void:
+	if int(SurvivalSystem.inventory.get("hoe", 0)) <= 0:
+		notify("需要先制作木锄")
+		return
+	SurvivalSystem.select_quickbar(3)
+	notify("已装备木锄 · 站在空地按 E 开垦")
+
+func _build_materials() -> void:
+	materials_panel = _panel(overlay, Control.PRESET_CENTER_TOP, Rect2(-350, 14, 700, 0))
+	resource_back = TextureRect.new()
+	resource_back.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	resource_back.offset_left = -350
+	resource_back.offset_top = 14
+	resource_back.offset_right = 350
+	resource_back.offset_bottom = 90
+	resource_back.texture = ArtLibrary.runtime_texture("res://art/frontier/resource_banner.png")
+	resource_back.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	resource_back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	resource_back.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	resource_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(resource_back)
+	overlay.move_child(resource_back, materials_panel.get_index())
+	materials_panel.add_theme_stylebox_override("panel", _style(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 5, 0))
+	var stack := _stack(materials_panel)
+	stack.add_theme_constant_override("separation", 1)
+	materials_icons = HBoxContainer.new()
+	materials_icons.add_theme_constant_override("separation", 10)
+	materials_icons.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_child(materials_icons)
+	materials_counts = HBoxContainer.new()
+	materials_counts.add_theme_constant_override("separation", 10)
+	materials_counts.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_child(materials_counts)
+	for item_id in MATERIAL_IDS:
+		var icon := TextureRect.new()
+		icon.custom_minimum_size = Vector2(28, 28)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.texture = ArtLibrary.icon_texture(item_id)
+		icon.tooltip_text = MATERIAL_NAMES[item_id]
+		icon.mouse_filter = Control.MOUSE_FILTER_STOP
+		materials_icons.add_child(icon)
+		material_icon_controls[item_id] = icon
+		var label := _label(13, PAPER)
+		label.text = "0"
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.custom_minimum_size = Vector2(28, 18)
+		materials_counts.add_child(label)
+		material_labels[item_id] = label
 
 func _build_result() -> void:
 	var center := CenterContainer.new()
@@ -187,26 +342,50 @@ func update_state(snapshot: Dictionary) -> void:
 	calendar.text = "第 %d 日   %s  %s" % [day, PHASE_NAMES.get(phase, phase), snapshot.get("time_text", "")]
 	_update_meter(health, snapshot.get("hp", 100), snapshot.get("max_hp", 100))
 	_update_meter(energy, snapshot.get("stamina", 100), snapshot.get("max_stamina", 100))
+	_update_materials(snapshot.get("materials", {}) as Dictionary)
 	core.text = "前哨核心   %d / %d" % [snapshot.get("core_hp", 300), snapshot.get("core_max_hp", 300)]
 	quest_title.text = str(snapshot.get("quest_title", "安身立命"))
 	quest_detail.text = str(snapshot.get("quest_detail", "到营地与矮人铁匠格林交谈。"))
 	hint.text = str(snapshot.get("hint", ""))
 	if hint.text.is_empty():
-		hint.text = "WASD 移动   ·   E 交互   ·   1–8 选工具   ·   空格 挥砍"
+		hint.text = "WASD 移动   ·   E 交互   ·   C 建造菜单   ·   1–8 选工具   ·   空格 挥砍"
 	var remaining := int(snapshot.get("remaining_enemies", 0))
-	raid_banner.visible = not bool(snapshot.get("finished", false)) and (phase == "dusk" or phase == "night")
+	raid_banner.visible = not shade.visible and not bool(snapshot.get("finished", false)) and phase in ["dusk", "night"]
 	if phase == "dusk":
 		raid_text.text = "黄昏警报   返回营地备战"
 	elif phase == "night":
 		raid_text.text = "夜袭警报   敌军 %d" % remaining
-	_update_slots(snapshot.get("hotbar", []), int(snapshot.get("selected_slot", 0)))
+	_update_slots(snapshot.get("hotbar", []), snapshot.get("item_ids", []), int(snapshot.get("selected_slot", 0)))
+
+func _update_materials(inventory: Dictionary) -> void:
+	for item_id in MATERIAL_IDS:
+		var label := material_labels.get(item_id) as Label
+		if label != null:
+			label.text = "%d" % int(inventory.get(item_id, 0))
+
+func show_material_gain(item_id: String, amount: int, world_position: Vector2) -> void:
+	if amount <= 0 or not MATERIAL_NAMES.has(item_id):
+		return
+	var label := _label(17, Color("b8f18b"))
+	label.text = "+%d %s" % [amount, MATERIAL_NAMES[item_id]]
+	label.add_theme_constant_override("outline_size", 5)
+	label.add_theme_color_override("font_outline_color", INK)
+	overlay.add_child(label)
+	var screen_position := get_viewport().get_canvas_transform() * world_position
+	label.position = screen_position + Vector2(-label.get_minimum_size().x * 0.5, -46)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(label, "position", label.position + Vector2(0, -28), 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "modulate:a", 0.0, 0.75).set_delay(0.15)
+	tween.set_parallel(false)
+	tween.tween_callback(label.queue_free)
 
 func _update_meter(bar: ProgressBar, value: float, maximum: float) -> void:
 	bar.max_value = maxf(maximum, 1)
 	bar.value = value
 	(bar.get_child(0) as Label).text = "%d / %d" % [roundi(value), roundi(maximum)]
 
-func _update_slots(items: Array, active: int) -> void:
+func _update_slots(items: Array, ids: Array, active: int) -> void:
 	if items != slot_names:
 		for child in slots.get_children():
 			slots.remove_child(child)
@@ -216,8 +395,19 @@ func _update_slots(items: Array, active: int) -> void:
 			var cell := PanelContainer.new()
 			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			slots.add_child(cell)
+			var row := HBoxContainer.new()
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cell.add_child(row)
+			var icon := TextureRect.new()
+			icon.custom_minimum_size = Vector2(23, 23)
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon.texture = ArtLibrary.icon_texture(ids[i]) if i < ids.size() else null
+			row.add_child(icon)
 			var slot_text := _label(14)
-			cell.add_child(slot_text)
+			row.add_child(slot_text)
 			slot_text.text = "%d  %s" % [i + 1, items[i]]
 		selected_slot = -2
 	if active != selected_slot:
@@ -232,6 +422,7 @@ func notify(message: String) -> void:
 
 func show_result(victory: bool, detail: String = "") -> void:
 	_clear_shake()
+	raid_banner.hide()
 	won = victory
 	modal_title.text = "边境凯歌" if won else "前哨失守"
 	modal_title.add_theme_color_override("font_color", AMBER if won else DANGER)
@@ -255,6 +446,9 @@ func _build_audio() -> void:
 	sounds["hit"] = _sound(0.13, 230, 64, 0.40)
 	sounds["hurt"] = _sound(0.24, 172, 54, 0.20)
 	sounds["gather"] = _sound(0.12, 620, 325, 0.14)
+	sounds["fish_waiting"] = _sound(0.12, 380, 110, 0.40)
+	sounds["fish_bite"] = _sound(0.16, 760, 1160, 0.02)
+	sounds["fish_caught"] = _sound(0.22, 470, 850, 0.04)
 	for i in 3:
 		var player := AudioStreamPlayer.new()
 		player.volume_db = -12

@@ -17,6 +17,7 @@ var local_name: String = "玩家"
 var local_race: String = "人类"
 var is_host: bool = false
 var connected: bool = false
+var _local_held_item := "wood_club"
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -49,6 +50,7 @@ func create_host(port: int = DEFAULT_PORT) -> bool:
 	multiplayer.multiplayer_peer = peer
 	is_host = true
 	connected = true
+	_local_held_item = "wood_club"
 	players.clear()
 	players[1] = _new_player(1, local_name, local_race)
 	var state := get_node_or_null("/root/GameState")
@@ -104,6 +106,29 @@ func set_player_ready(ready: bool) -> void:
 	else:
 		_submit_ready.rpc_id(1, ready)
 
+func set_held_item(item: String) -> void:
+	if not connected or not players.has(get_local_peer_id()):
+		return
+	if _local_held_item == item:
+		return
+	_local_held_item = item
+	if is_host:
+		_sync_held_item.rpc(get_local_peer_id(), item)
+	else:
+		_submit_held_item.rpc_id(1, item)
+
+@rpc("any_peer", "reliable")
+func _submit_held_item(item: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if not is_host or not players.has(sender) or (item != "" and not ArtLibrary.EQUIPMENT.has(item)):
+		return
+	_sync_held_item.rpc(sender, item)
+
+@rpc("authority", "call_local", "reliable")
+func _sync_held_item(peer_id: int, item: String) -> void:
+	if players.has(peer_id):
+		players[peer_id]["held_item"] = item
+
 func request_farm_interaction(index: int, peer_id: int, crop_key: String = "healing_herb") -> void:
 	if is_host or multiplayer.multiplayer_peer == null:
 		var gs: Node = get_node_or_null("/root/GameState")
@@ -158,7 +183,10 @@ func request_join(display_name: String, race: String) -> void:
 	if state != null and state.has_method("register_party_member"):
 		state.call("register_party_member", sender, display_name, false, 100, 100)
 	_broadcast_players()
-	_sync_players.rpc_id(sender, players)
+	var state_inventory := get_node("/root/GameState")
+	state_inventory.rpc_id(sender, "rpc_apply_inventory", state_inventory.inventory)
+	var production := get_node("/root/ProductionSystem")
+	production.rpc_id(sender, "sync_buildings", production.get_placed_buildings())
 	if not current_scene_path.is_empty():
 		_sync_scene.rpc_id(sender, current_scene_path)
 
@@ -202,6 +230,7 @@ func _sync_dice(payload: Dictionary) -> void:
 
 func _on_connected_to_server() -> void:
 	connected = true
+	_local_held_item = "wood_club"
 	connection_status.emit("已连接房主")
 	request_join.rpc_id(1, local_name, local_race)
 
@@ -210,9 +239,8 @@ func _on_connection_failed() -> void:
 	connection_status.emit("连接失败，请检查房主 IP 和端口")
 
 func _on_server_disconnected() -> void:
-	connected = false
-	players.clear()
-	player_list_changed.emit()
+	disconnect_session()
+	get_tree().change_scene_to_file("res://scenes/main/MainLobby.tscn")
 	connection_status.emit("房主已断开连接")
 
 func _on_peer_connected(peer_id: int) -> void:
@@ -233,6 +261,7 @@ func _new_player(peer_id: int, display_name: String, race: String) -> Dictionary
 		"hp": 100,
 		"max_hp": 100,
 		"weapon_durability": 100,
+		"held_item": "wood_club",
 		"position": Vector2.ZERO,
 	}
 

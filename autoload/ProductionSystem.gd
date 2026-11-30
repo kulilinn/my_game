@@ -7,6 +7,7 @@ signal trade_completed(result: Dictionary)
 signal build_preview_changed(preview: Dictionary)
 signal building_placed(building: Dictionary)
 signal building_changed(building: Dictionary)
+signal build_answer(message: String)
 signal buildings_changed(buildings: Array[Dictionary])
 
 const GRID_SIZE: int = 32
@@ -19,11 +20,13 @@ var placed_buildings: Array[Dictionary] = []
 var build_preview: Dictionary = {}
 var _next_building_id: int = 1
 var watchtower_available: Callable
+var site_blocker: Callable
 
 func _ready() -> void:
 	_build_recipes()
 	_build_trades()
 	_build_building_defs()
+	buildings_changed.connect(_publish_buildings)
 
 func _is_authority() -> bool:
 	return multiplayer.multiplayer_peer == null or multiplayer.is_server()
@@ -198,6 +201,10 @@ func validate_building(building_id: String, world_position: Vector2, player_posi
 	var rect := _building_rect(building_id, snapped)
 	if not MAP_BOUNDS.encloses(rect):
 		return {"ok": false, "reason": "out_of_bounds", "message": "超出地图边界", "position": snapped, "rect": rect}
+	if site_blocker.is_valid():
+		var blocked: String = site_blocker.call(rect)
+		if not blocked.is_empty():
+			return {"ok": false, "message": blocked, "reason": "site_blocked", "rect": rect, "position": snapped}
 	if _rect_overlaps_existing(rect):
 		return {"ok": false, "reason": "overlap", "message": "与现有建筑重叠", "position": snapped, "rect": rect}
 	if player_position != Vector2.INF and rect.has_point(player_position):
@@ -234,6 +241,39 @@ func confirm_build(player_position: Vector2 = Vector2.INF) -> Dictionary:
 		build_preview["building_id"] = building_id
 		build_preview_changed.emit(build_preview)
 		return validation
+	cancel_build()
+	if not _is_authority():
+		_request_placement.rpc_id(1, building_id, position)
+		return {"ok": false, "pending": true, "message": "等待房主确认建造"}
+	return _place_building(building_id, position)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_placement(kind: String, at: Vector2) -> void:
+	if not multiplayer.is_server() or not at.is_finite():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	var net := get_node("/root/NetworkManager")
+	if not net.players.has(sender) or not net.current_scene_path.ends_with("World.tscn"):
+		return
+	var checked := validate_building(kind, at, net.players[sender].position)
+	if checked.get("ok", false):
+		checked = _place_building(kind, checked.position)
+	_placement_reply.rpc_id(sender, str(checked.message))
+
+@rpc("authority", "call_remote", "reliable")
+func _placement_reply(message: String) -> void:
+	build_answer.emit(message)
+
+func _publish_buildings(records: Array[Dictionary]) -> void:
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server():
+		sync_buildings.rpc(records)
+
+@rpc("authority", "call_remote", "reliable")
+func sync_buildings(records: Array[Dictionary]) -> void:
+	placed_buildings.assign(records.duplicate(true))
+	buildings_changed.emit(get_placed_buildings())
+
+func _place_building(building_id: String, position: Vector2) -> Dictionary:
 	var definition := get_building_definition(building_id)
 	_take_materials(definition.get("cost", {}) as Dictionary)
 	var max_hp := int(definition.get("max_hp", 100))
@@ -247,7 +287,6 @@ func confirm_build(player_position: Vector2 = Vector2.INF) -> Dictionary:
 	}
 	_next_building_id += 1
 	placed_buildings.append(building)
-	cancel_build()
 	building_placed.emit(building.duplicate(true))
 	buildings_changed.emit(get_placed_buildings())
 	return {"ok": true, "message": "建造完成", "building": building.duplicate(true)}

@@ -1,8 +1,8 @@
 extends Node
 class_name FishingSystem
 
-## Minimal timing-based fishing interaction for the river fishing spots.
-## Call `interact` on E presses and `tick` from the owning world node.
+## Timing and settlement for one angler. The world binds the cast to a bank
+## and presents state changes to the players.
 
 signal fishing_state_changed(state: String, message: String)
 signal catch_completed(item: String, amount: int)
@@ -33,45 +33,43 @@ func setup(shared_inventory: Dictionary, current_stamina: int = 100, stamina_lim
 	max_stamina = maxi(1, stamina_limit)
 
 func set_stamina(current_stamina: int, stamina_limit: int = -1) -> void:
-	stamina = clampi(current_stamina, 0, max_stamina)
 	if stamina_limit > 0:
 		max_stamina = stamina_limit
+	stamina = clampi(current_stamina, 0, max_stamina)
 
 func tick(delta: float, now_seconds: float = -1.0) -> void:
 	if now_seconds >= 0.0:
 		_clock_seconds = now_seconds
 	else:
 		_clock_seconds += maxf(0.0, delta)
-	if state == State.WAITING and _clock_seconds >= bite_at:
+	if state != State.IDLE and _clock_seconds > bite_deadline:
+		_fail_cast("错过咬钩，鱼跑了 · 体力 −1")
+	elif state == State.WAITING and _clock_seconds >= bite_at:
 		state = State.BITE
-		bite_deadline = _clock_seconds + bite_window_seconds
-		fishing_state_changed.emit("bite", "咬钩了！再按 E 收杆")
-	elif state == State.BITE and _clock_seconds > bite_deadline:
-		_fail_cast("错过咬钩，鱼跑了")
+		fishing_state_changed.emit("bite", "咬钩！按 E 或空格收杆")
 
 func interact(now_seconds: float = -1.0) -> Dictionary:
 	if now_seconds >= 0.0:
-		_clock_seconds = now_seconds
+		var was_active := state != State.IDLE
+		tick(0.0, now_seconds)
+		if was_active and state == State.IDLE:
+			return {"ok": false, "state": "missed", "message": "错过咬钩，鱼跑了"}
 	match state:
 		State.IDLE:
 			return cast()
 		State.WAITING:
 			return {"ok": false, "state": "waiting", "message": "鱼线正在等待咬钩"}
 		State.BITE:
-			if _clock_seconds > bite_deadline:
-				_fail_cast("错过咬钩，鱼跑了")
-				return {"ok": false, "state": "missed", "message": "错过咬钩，鱼跑了"}
 			if stamina < cast_stamina_cost:
-				return {"ok": false, "state": "bite", "message": "体力不足"}
+				cancel("体力不足，已收线")
+				return {"ok": false, "state": "idle", "message": "体力不足，已收线"}
+			state = State.IDLE
 			stamina -= cast_stamina_cost
 			inventory["fish"] = int(inventory.get("fish", 0)) + 1
-			_notify_inventory()
-			state = State.IDLE
-			fishing_state_changed.emit("caught", "钓到生鱼 ×1")
+			var message := "钓到生鱼 ×1　·　背包共 %d 条，可在营火烤食" % inventory.fish
+			fishing_state_changed.emit("caught", message)
 			catch_completed.emit("fish", 1)
-			if is_inside_tree():
-				get_tree().call_group("frontier_quest_trackers", "record", "catch", "fish")
-			return {"ok": true, "state": "caught", "item": "fish", "amount": 1, "stamina": stamina}
+			return {"ok": true, "state": "caught", "item": "fish", "amount": 1, "message": message}
 	return {"ok": false, "message": "未知钓鱼状态"}
 
 func cast(now_seconds: float = -1.0) -> Dictionary:
@@ -85,14 +83,17 @@ func cast(now_seconds: float = -1.0) -> Dictionary:
 		return {"ok": false, "message": "体力不足"}
 	state = State.WAITING
 	bite_at = _clock_seconds + _rng.randf_range(min_wait_seconds, max_wait_seconds)
-	fishing_state_changed.emit("waiting", "已抛竿，等待咬钩")
+	bite_deadline = bite_at + bite_window_seconds
+	fishing_state_changed.emit("waiting", "已抛竿")
 	return {"ok": true, "state": "waiting", "bite_at": bite_at, "message": "已抛竿，等待咬钩"}
 
-func cancel() -> void:
+func cancel(message := "已收线") -> void:
+	if state == State.IDLE:
+		return
 	state = State.IDLE
 	bite_at = 0.0
 	bite_deadline = 0.0
-	fishing_state_changed.emit("idle", "收起鱼竿")
+	fishing_state_changed.emit("idle", message)
 
 func _fail_cast(message: String) -> void:
 	state = State.IDLE
@@ -100,8 +101,3 @@ func _fail_cast(message: String) -> void:
 	bite_deadline = 0.0
 	stamina = maxi(0, stamina - 1)
 	fishing_state_changed.emit("missed", message)
-
-func _notify_inventory() -> void:
-	var survival := get_node_or_null("/root/SurvivalSystem")
-	if survival != null and survival.has_signal("inventory_changed"):
-		survival.inventory_changed.emit(survival.inventory_snapshot())

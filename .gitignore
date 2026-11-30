@@ -1,2 +1,9 @@
 ﻿.godot/
 *.tmp
+
+# Downloaded art packs and the locally generated Meadowkeep player sheet.
+/art/vendor/**/*.zip
+/art/vendor/meadowkeep/*
+!/art/vendor/meadowkeep/LICENSE.txt
+/art/frontier/warrior_unarmed.png
+/art/frontier/warrior_unarmed.png.import

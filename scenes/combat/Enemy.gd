@@ -1,5 +1,7 @@
 extends CharacterBody2D
 
+const ART_LIBRARY: GDScript = preload("res://art/ArtLibrary.gd")
+
 signal died
 
 ## HP, damage to player, damage to structures, speed.
@@ -11,6 +13,31 @@ const STATS := {
 }
 const CAMP := Rect2(18 * 32, 16 * 32, 20 * 32, 18 * 32)
 const CHASE_DISTANCE := 180.0
+
+# Body silhouettes in the same local coordinates as the artwork. Shadows,
+# carried weapons and the health bar are outside the melee target.
+static var _body_outlines: Dictionary[String, PackedVector2Array] = {
+	"wild_boar": PackedVector2Array([
+		Vector2(-12, -6), Vector2(-7, -9), Vector2(0, -9), Vector2(14, -3),
+		Vector2(14, 4), Vector2(7, 9), Vector2(-8, 9), Vector2(-12, 7)
+	]),
+	"skeleton": PackedVector2Array([
+		Vector2(-6, -16), Vector2(6, -16), Vector2(6, 0), Vector2(5, 9),
+		Vector2(-5, 9), Vector2(-6, -2)
+	]),
+	"orc_scout": PackedVector2Array([
+		Vector2(-9, -9), Vector2(-5, -16), Vector2(6, -16), Vector2(9, -9),
+		Vector2(9, 6), Vector2(7, 9), Vector2(-8, 9), Vector2(-9, 6)
+	]),
+	"demon_elite": PackedVector2Array([
+		Vector2(-13, -12), Vector2(-10, -26), Vector2(10, -26), Vector2(13, -12),
+		Vector2(13, 8), Vector2(11, 11), Vector2(-10, 11), Vector2(-13, 8)
+	])
+}
+static var _skeleton_sprite_body := PackedVector2Array([
+	Vector2(-4, -7), Vector2(4, -7), Vector2(6, -3), Vector2(5, 3),
+	Vector2(3, 7), Vector2(-4, 7), Vector2(-5, 2), Vector2(-5, -3)
+])
 
 var kind := "skeleton"
 var is_raid := false
@@ -34,6 +61,7 @@ var flash := 0.0
 var face := 1.0
 var walk_time := 0.0
 var dead := false
+var _art_sprite: AnimatedSprite2D
 
 func setup(controller: Node2D, enemy_kind: String, raid: bool, path: PackedVector2Array) -> void:
 	combat = controller
@@ -46,6 +74,7 @@ func setup(controller: Node2D, enemy_kind: String, raid: bool, path: PackedVecto
 	home = global_position
 	patrol_target = home
 	patrol_phase = randi_range(0, 3)
+	_build_art_sprite()
 
 func take_hit(amount: int, source: Node2D = null, knockback: float = 0.0) -> void:
 	if dead or amount <= 0:
@@ -135,6 +164,7 @@ func _physics_process(delta: float) -> void:
 	if absf(direction.x) > 0.1:
 		face = signf(direction.x)
 	move_and_slide()
+	_update_art_animation()
 	if not is_raid and get_slide_collision_count() > 0 and not aggro:
 		patrol_target = global_position
 
@@ -155,6 +185,17 @@ func _strike(target: Node2D) -> void:
 	elif int(STATS[kind][2]) > 0:
 		combat.emit_signal("structure_damaged", target, int(STATS[kind][2]))
 
+
+func _body_transform() -> Transform2D:
+	return Transform2D(0.0, Vector2(face, 1), 0.0, Vector2(0, roundf(sin(walk_time) * 1.3)))
+
+func melee_body_outline() -> PackedVector2Array:
+	if is_instance_valid(_art_sprite):
+		var mirror := Transform2D.FLIP_X if _art_sprite.flip_h else Transform2D.IDENTITY
+		return _art_sprite.global_transform * mirror * _skeleton_sprite_body
+	var outline := _body_outlines[kind]
+	return (global_transform * _body_transform()) * outline
+
 func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if windup > 0.0:
@@ -163,8 +204,11 @@ func _draw() -> void:
 		draw_arc(point, 32, 0.0, TAU, 28, Color("ff7661"), 2)
 		draw_arc(point, lerpf(7.0, 32.0, 1.0 - windup / 0.6), 0, TAU, 24, Color("ffac61"))
 	draw_rect(Rect2(-10, 5, 22, 4), Color(0.12, 0.08, 0.10, 0.36))
-	var step := roundf(sin(walk_time) * 1.3)
-	draw_set_transform(Vector2(0, step), 0, Vector2(face, 1))
+	if ART_LIBRARY.external_art_enabled() and is_instance_valid(_art_sprite):
+		draw_set_transform(Vector2.ZERO)
+		_draw_health_bar()
+		return
+	draw_set_transform_matrix(_body_transform())
 	var ink := Color("302a37") if flash <= 0 else Color.WHITE
 	var ivory := Color("e9d6a3")
 	match kind:
@@ -205,9 +249,52 @@ func _draw() -> void:
 			draw_rect(Rect2(-10, 6, 5, 5), ink)
 			draw_rect(Rect2(5, 6, 5, 5), ink)
 	draw_set_transform(Vector2.ZERO)
+	_draw_health_bar()
+
+func _draw_health_bar() -> void:
 	if hp < int(STATS[kind][0]) or kind == "demon_elite":
 		draw_rect(Rect2(-13, -30, 26, 3), Color("3a2630"))
 		draw_rect(Rect2(-13, -30, 26.0 * hp / float(STATS[kind][0]), 3), Color("fa8975"))
+
+func _build_art_sprite() -> void:
+	if not ART_LIBRARY.external_art_enabled() or kind != "skeleton" or is_instance_valid(_art_sprite):
+		return
+	var sheet: Texture2D = ART_LIBRARY.entity_sheet("skeleton")
+	if sheet == null:
+		return
+	var frames := SpriteFrames.new()
+	frames.remove_animation("default")
+	_add_sheet_animation(frames, sheet, "idle", 0, 4.0)
+	_add_sheet_animation(frames, sheet, "walk", 3, 8.0)
+	_add_sheet_animation(frames, sheet, "attack", 5, 10.0, false)
+	_art_sprite = AnimatedSprite2D.new()
+	_art_sprite.name = "PixelArt"
+	_art_sprite.sprite_frames = frames
+	_art_sprite.animation = "idle"
+	_art_sprite.autoplay = "idle"
+	_art_sprite.scale = Vector2.ONE
+	_art_sprite.position = Vector2(0, -4)
+	_art_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_art_sprite.z_index = 1
+	add_child(_art_sprite)
+
+func _add_sheet_animation(frames: SpriteFrames, sheet: Texture2D, animation_name: String, row: int, fps: float, looped := true) -> void:
+	frames.add_animation(animation_name)
+	frames.set_animation_speed(animation_name, fps)
+	frames.set_animation_loop(animation_name, looped)
+	for column in 4:
+		var atlas := AtlasTexture.new()
+		atlas.atlas = sheet
+		atlas.region = Rect2(column * 16, row * 16, 16, 16)
+		frames.add_frame(animation_name, atlas)
+
+func _update_art_animation() -> void:
+	if not is_instance_valid(_art_sprite):
+		return
+	_art_sprite.flip_h = face < 0.0
+	var next := "attack" if windup > 0.0 else ("walk" if velocity.length_squared() > 4.0 else "idle")
+	if _art_sprite.animation != next:
+		_art_sprite.play(next)
 
 func _pigment(code: String) -> Color:
 	return Color.WHITE if flash > 0 else Color(code)

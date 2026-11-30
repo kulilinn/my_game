@@ -11,7 +11,7 @@
 | 引擎 | Godot 4.7.2 stable（`D:\tools\godot\Godot_v4.7.2-stable_win64.exe`） |
 | 项目目录 | `D:\my\godot-camp-dungeon` |
 | 文档目录 | `D:\my\godot-camp-dungeon-docs`（截图 + 验收记录，故意放在工程外，避免被当纹理导入） |
-| 语言 | 纯 GDScript（强类型），无 C#、无第三方插件、无外部 PNG/WAV |
+| 语言 | 纯 GDScript（强类型），无 C#、无第三方插件；像素资源见 `art/vendor/meadowkeep/` 与 `art/vendor/tiny-swords/`，音频仍由代码生成 |
 | 网络 | ENet，默认端口 7777，Host 权威 |
 | 工程文件数 | 22（20 个源文件 + `ui/cjk_font.tres` + 本状态文件） |
 | 临时文件 | 0 |

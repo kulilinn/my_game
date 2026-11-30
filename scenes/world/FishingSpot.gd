@@ -1,36 +1,40 @@
 extends Node2D
 
-## E-key adapter for the timing-based FishingSystem.
+var river: Node
+var index: int
+var water: Vector2
+var shoal: Vector2
+var ripple_time := 0.0
 
-var fishing_system: Node
-var survival_system: Node
-var spot_name: String = "钓点"
-
-func setup(system: Node, survival: Node, label: String) -> void:
-	fishing_system = system
-	survival_system = survival
-	spot_name = label
+func setup(controller: Node, id: int, pool_center: Vector2, cast_point: Vector2) -> void:
+	river = controller
+	index = id
+	water = cast_point
+	shoal = pool_center
+	ripple_time = float(id)
 	add_to_group("interactable")
+	add_to_group("fishing_spots")
+	# One school of fish serves both banks; the south node is interaction only.
+	visible = id < 3
+	set_process(visible)
+
+func get_interaction_prompt(player: Node) -> String:
+	return river.prompt(index, player)
+
+func interact_with(player: Node) -> Dictionary:
+	return river.interact(index, player)
+
+func _process(delta: float) -> void:
+	ripple_time += delta
 	queue_redraw()
 
-func get_interaction_prompt(_player: Node) -> String:
-	if fishing_system == null:
-		return "钓鱼系统未就绪"
-	match int(fishing_system.get("state")):
-		0: return "按 E 抛竿（%s）" % spot_name
-		1: return "等待咬钩"
-		2: return "按 E 收杆"
-		_: return "按 E 钓鱼"
-
-func interact(_player: Node = null) -> Dictionary:
-	if fishing_system == null or survival_system == null:
-		return {"ok": false, "message": "钓鱼系统未就绪"}
-	fishing_system.set_stamina(int(survival_system.get("stamina")), int(survival_system.get("max_stamina")))
-	var result: Dictionary = fishing_system.interact()
-	survival_system.call("set_stamina", int(fishing_system.get("stamina")))
-	return result
-
 func _draw() -> void:
-	draw_circle(Vector2.ZERO, 12.0, Color("6ea6c4"))
-	draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 24, Color("c6edf2"), 2.0)
-	draw_line(Vector2(-5, -4), Vector2(7, 6), Color("f0d39b"), 2.0)
+	var center := to_local(shoal)
+	# A small shoal and broken ripples mark fishable water on either bank.
+	for i in 2:
+		var t := ripple_time * 0.9 + i * 2.6
+		var fish := center + Vector2(-16 + i * 26 + cos(t) * 4, sin(t) * 2 + i * 6)
+		draw_texture_rect(ArtLibrary.icon_texture("fish"), Rect2(fish, Vector2(12,6)), false, Color("77b9bc95"))
+	draw_set_transform(center, 0, Vector2(1.0, 0.36))
+	draw_arc(Vector2.ZERO, 15.0, 0.1, 2.3, 15, Color("abe0d7aa"), 1.0)
+	draw_arc(Vector2.ZERO, 20.0, 3.2, 5.5, 15, Color("83c1c28c"), 1.0)

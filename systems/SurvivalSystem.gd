@@ -31,14 +31,6 @@ const RESOURCE_RULES: Dictionary = {
 	"herb": {"item": "herb", "amount": 1, "stamina": 1, "hits": 1},
 }
 
-const FOOD_EFFECTS: Dictionary = {
-	"cooked_fish": {"stamina": 40, "health": 15},
-	"cooked_meat": {"stamina": 50, "health": 25},
-	"bread": {"stamina": 80, "health": 20},
-	"herb": {"stamina": 0, "health": 15},
-	"heal_potion": {"stamina": 0, "health": 50},
-}
-
 func _ready() -> void:
 	_build_catalog()
 	_bind_shared_inventory()
@@ -107,6 +99,12 @@ func _reset_quickbar() -> void:
 	quickbar = ["wood_club", "stone_axe", "stone_pickaxe", "hoe", "fishing_rod", "heal_potion", "cooked_fish", "bread"]
 	selected_quickbar_index = 0
 	_emit_quickbar()
+
+func start_new_run() -> void:
+	inventory.clear()
+	_emit_inventory()
+	_reset_quickbar()
+	reset_day()
 
 func reset_day() -> void:
 	stamina = max_stamina
@@ -196,18 +194,60 @@ func has_items(costs: Dictionary) -> bool:
 	return true
 
 func consume_food(item_id: String) -> Dictionary:
-	var effect: Dictionary = FOOD_EFFECTS.get(item_id, {})
-	if effect.is_empty():
+	var item := item_catalog.get(item_id) as ItemData
+	if item == null or not item.is_consumable:
 		return _fail("这个物品不能直接食用")
 	if int(inventory.get(item_id, 0)) <= 0:
 		return _fail("背包中没有%s" % item_name(item_id))
-	if not remove_item(item_id, 1):
+	if multiplayer.multiplayer_peer != null and not multiplayer.is_server():
+		_request_food.rpc_id(1, item_id)
+		return {"ok": true, "pending": true, "message": "正在使用%s" % item.display_name}
+	if not _take_food(item_id):
 		return _fail("物品数量不足")
-	var restored_stamina := restore_stamina(int(effect.get("stamina", 0)))
-	var restored_health := heal(int(effect.get("health", 0)))
-	food_eaten.emit(item_id)
-	action_feedback.emit("食用%s，体力 +%d，生命 +%d" % [item_name(item_id), restored_stamina, restored_health], true)
-	return {"ok": true, "item": item_id, "stamina": restored_stamina, "health": restored_health}
+	return _apply_food(item)
+
+func _take_food(item_id: String) -> bool:
+	if not remove_item(item_id):
+		return false
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		get_node("/root/GameState")._broadcast_inventory()
+	return true
+
+@rpc("any_peer", "reliable")
+func _request_food(item_id: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if not multiplayer.is_server() or not get_node("/root/NetworkManager").players.has(sender):
+		return
+	var item := item_catalog.get(item_id) as ItemData
+	var accepted := item != null and item.is_consumable and _take_food(item_id)
+	_food_result.rpc_id(sender, item_id, accepted)
+
+@rpc("authority", "reliable")
+func _food_result(item_id: String, accepted: bool) -> void:
+	if accepted:
+		_apply_food(item_catalog[item_id])
+	else:
+		_fail("物品已用完")
+
+func _apply_food(item: ItemData) -> Dictionary:
+	var restored_stamina := restore_stamina(item.stamina_restore)
+	var restored_health := heal(item.health_restore)
+	food_eaten.emit(item.item_id)
+	action_feedback.emit("使用%s · 生命 +%d，体力 +%d" % [item.display_name, restored_health, restored_stamina], true)
+	return {"ok": true, "item": item.item_id, "stamina": restored_stamina, "health": restored_health}
+
+func equip_from_inventory(item_id: String) -> bool:
+	var item := item_catalog.get(item_id) as ItemData
+	if item == null or not item.is_equipment() or int(inventory.get(item_id, 0)) <= 0:
+		return false
+	var index := quickbar.find(item_id)
+	if index == -1:
+		if item.category != "weapon":
+			return false
+		# The club and its forged upgrade share the same weapon shortcut.
+		index = 0
+		quickbar[index] = item_id
+	return select_quickbar(index)
 
 func set_quickbar_slot(index: int, item_id: String) -> bool:
 	if index < 0 or index >= QUICKBAR_SIZE:

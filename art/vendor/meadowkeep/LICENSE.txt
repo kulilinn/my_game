@@ -1,0 +1,6 @@
+Meadowkeep Starter Pack - License
+Copyright (c) 2026 yetiancai
+
+You MAY: use these assets in personal and commercial games and interactive projects (any platform, unlimited projects), modify them, and show them in trailers/screenshots/marketing for your game. Credit "yetiancai" appreciated but not required.
+You may NOT: resell, redistribute, sublicense or re-upload the asset files themselves (original or modified, alone or in another asset pack/bundle), use them in NFTs, or use them to train AI/ML models.
+The free version follows the same terms.

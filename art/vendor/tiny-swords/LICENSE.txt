@@ -1,0 +1,9 @@
+Tiny Swords (Free Pack) by Pixel Frog
+Source: https://pixelfrog-assets.itch.io/tiny-swords
+
+The asset page grants permission to use and modify the assets in personal and
+commercial projects. Credit is not required, but is welcome. The asset files
+may not be redistributed, resold, or repackaged outside the game project.
+
+This project keeps the original download archive for provenance and only uses
+the selected files under selected/ at runtime.

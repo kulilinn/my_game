@@ -11,6 +11,11 @@ script = ExtResource("1_player")
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]
 shape = SubResource("RectangleShape2D_player")
 
+[node name="HeldItem" type="Sprite2D" parent="."]
+visible = false
+centered = false
+texture_filter = 1
+
 [node name="Camera2D" type="Camera2D" parent="."]
 position_smoothing_enabled = true
 position_smoothing_speed = 8.0

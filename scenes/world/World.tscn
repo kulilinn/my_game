@@ -6,6 +6,7 @@
 [ext_resource path="res://scenes/world/FrontierInteractions.gd" type="Script" id="4_interactions"]
 
 [node name="World" type="Node2D"]
+texture_filter = 1
 script = ExtResource("1_world")
 
 [node name="GroundLayer" type="Node2D" parent="."]

@@ -12,6 +12,9 @@ class_name ItemData
 @export var stamina_restore: int = 0
 @export var source: String = ""
 
+func is_equipment() -> bool:
+	return category in ["weapon", "tool"]
+
 func _init(p_item_id: String = "", p_display_name: String = "", p_category: String = "material", p_max_stack: int = 99, p_is_consumable: bool = false, p_health_restore: int = 0, p_stamina_restore: int = 0, p_source: String = "") -> void:
 	item_id = p_item_id
 	display_name = p_display_name

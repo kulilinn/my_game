@@ -23,6 +23,8 @@ var finished := false
 var showing_result := false
 var hud_elapsed := 0.0
 var previous_essence := 0
+var previous_inventory: Dictionary = {}
+var had_short_sword := false
 
 func _ready() -> void:
 	world = get_parent()
@@ -44,6 +46,8 @@ func _bind_world() -> void:
 	ProductionSystem.craft_completed.connect(_crafted)
 	hud = HUD.instantiate()
 	add_child(hud)
+	world.get_node("FrontierInteractions").river.feedback.connect(_fishing_feedback)
+	ProductionSystem.build_answer.connect(hud.notify)
 	combat.setup(player, world.get_node("Entities"), core)
 	player.bind_frontier_controls(survival, _swing_weapon)
 	if player.has_signal("interaction_performed"):
@@ -67,11 +71,14 @@ func _bind_world() -> void:
 	director.attempt_failed.connect(_failed)
 	hud.retry_requested.connect(_retry)
 	hud.continue_requested.connect(_continue_playing)
+	previous_inventory = survival.inventory_snapshot()
 	survival.inventory_changed.connect(_inventory_changed)
 	survival.food_eaten.connect(func(item: String): journal.record("eat", item))
+	survival.food_eaten.connect(_refresh_hud.unbind(1))
 	survival.gathering_hit.connect(func(): hud.feedback("gather"))
 	world.night_started.connect(_night_started)
 	world.hud_layer.hide()
+	survival.quickbar_changed.connect(_refresh_hud.unbind(2))
 	combat.spawn_patrols()
 	_refresh_hud()
 
@@ -99,6 +106,8 @@ func _result(won: bool, detail: String) -> void:
 	if showing_result:
 		return
 	showing_result = true
+	world.get_node("FrontierInteractions").river.cancel_local()
+	_refresh_hud()
 	get_tree().paused = true
 	hud.show_result(won, detail)
 
@@ -172,6 +181,18 @@ func _inventory_changed(items: Dictionary) -> void:
 	previous_essence = essence
 	if gained > 0:
 		journal.record("collect", "essence", gained)
+	for item_id: String in items.keys():
+		var delta := int(items.get(item_id, 0)) - int(previous_inventory.get(item_id, 0))
+		if delta > 0 and player != null:
+			hud.show_material_gain(item_id, delta, player.global_position)
+	previous_inventory = items.duplicate(true)
+
+func _fishing_feedback(message: String, sound: String) -> void:
+	if sound == "fish_bite":
+		hud.notify("") # The contextual prompt and the float now show the strike window.
+	elif not message.is_empty():
+		hud.notify(message)
+	hud.feedback(sound)
 
 func _interaction_feedback(_target: Node, result: Variant) -> void:
 	if hud == null or not result is Dictionary:
@@ -182,6 +203,7 @@ func _interaction_feedback(_target: Node, result: Variant) -> void:
 
 func _building_placed(record: Dictionary) -> void:
 	journal.record("build", record.building_id)
+	hud.notify("建造完成 · %s" % ProductionSystem.get_building_definition(record.building_id).name)
 
 func _crafted(result: Dictionary) -> void:
 	if result.get("ok", false):
@@ -206,19 +228,28 @@ func _refresh_hud() -> void:
 		"time_text": "防守中" if director.active else world._format_time(world._phase_remaining()),
 		"hp": survival.health, "max_hp": survival.max_health, "stamina": survival.stamina,
 		"max_stamina": survival.max_stamina, "core_hp": core_hp, "core_max_hp": 500 if repaired else 300,
-		"hotbar": names, "selected_slot": survival.selected_quickbar_index,
+		"hotbar": names, "item_ids": survival.quickbar, "selected_slot": survival.selected_quickbar_index,
+		"materials": survival.inventory,
 		"quest_title": quest[0], "quest_detail": quest[1] if quest.size() > 1 else "",
 		"remaining_enemies": director.remaining, "hint": _hint()
 	})
 
 func _hint() -> String:
+	if not ProductionOverlay.active_building.is_empty():
+		var preview: Dictionary = ProductionSystem.build_preview
+		return "%s　·　左键放置　Esc 取消" % preview.get("message", "选择空地")
 	var action := str(player.get("current_interaction_prompt"))
+	if not action.is_empty() and not action.begins_with("营地核心") and not action.begins_with("按 E 烤食"):
+		return action
+
+	if survival.selected_item() == "fishing_rod" and (action.is_empty() or action.begins_with("营地核心")):
+		return "钓鱼 · 到营地南边的河岸，靠近鱼群按 E 或空格抛竿"
 	if player.global_position.distance_to(core.global_position) <= 72.0:
 		if not repaired:
 			return "R 修复核心 · 木材 10 / 石材 8 / 精华 2     B 制作与建造"
 		if can_ignite():
 			return "F 点燃烽火 · 提前迎战第 %d 夜" % (director.cleared_nights + 1)
-	return action if not action.is_empty() else "WASD 移动   E 交互   B 制作与建造   1–8 切换   空格 挥砍"
+	return action if not action.is_empty() else "WASD 移动   E 交互   C 建造菜单   1–8 切换   空格 挥砍"
 
 func _unhandled_input(event: InputEvent) -> void:
 	if hud == null or showing_result or not (event is InputEventKey and event.pressed and not event.echo):
@@ -234,7 +265,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 func _equip_weapon(items: Dictionary) -> void:
-	var weapon := "short_sword" if int(items.get("short_sword", 0)) > 0 else "wood_club"
+	var has_sword := int(items.get("short_sword", 0)) > 0
+	if has_sword == had_short_sword:
+		return
+	had_short_sword = has_sword
+	var weapon := "short_sword" if has_sword else "wood_club"
 	if survival.quickbar[0] in ["wood_club", "short_sword"] and survival.quickbar[0] != weapon:
 		survival.set_quickbar_slot(0, weapon)
 

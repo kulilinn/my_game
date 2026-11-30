@@ -30,9 +30,11 @@ var projectiles: Array[Fireball] = []
 var cooldown := 0.0
 var hurt_timer := 0.0
 var knock_velocity := Vector2.ZERO
+const SWING_DURATION := 0.18
 var swing_timer := 0.0
-var swing_direction := Vector2.DOWN
-var swing_half_angle := 0.0
+var swing_pose := Transform2D.IDENTITY
+var swing_sector := PackedVector2Array()
+var swing_weapon := ""
 var swing_range := 0.0
 var elapsed := 0.0
 
@@ -72,21 +74,42 @@ func attack(weapon: String, direction: Vector2) -> bool:
 		return false
 	var sword := weapon == "short_sword"
 	cooldown = 0.5 if sword else 0.6
-	swing_timer = 0.18
-	swing_direction = direction.normalized() if not direction.is_zero_approx() else Vector2.DOWN
+	swing_timer = SWING_DURATION
+	swing_weapon = weapon
 	swing_range = 55.0 if sword else 42.0
-	swing_half_angle = deg_to_rad(69 if sword else 55)
-	var origin := player.global_position
+	var half_angle := deg_to_rad(69 if sword else 55)
+	var heading := Vector2.DOWN if direction.is_zero_approx() else direction
+	swing_pose = Transform2D(heading.angle(), player.weapon_pivot())
+	player.show_melee_pose(heading, SWING_DURATION)
+	swing_sector = PackedVector2Array([Vector2.ZERO])
+	for step in 25:
+		var angle := lerpf(-half_angle, half_angle, step / 24.0)
+		swing_sector.append(Vector2.from_angle(angle) * swing_range)
+	# Damage is instantaneous. Keep the sweep in its impact pose while it fades.
+	var world_sector := swing_pose * swing_sector
 	var hit := false
 	for foe: Node2D in get_tree().get_nodes_in_group("frontier_enemies"):
-		var offset := foe.global_position - origin
-		if offset.length() <= swing_range and (offset.is_zero_approx() or absf(swing_direction.angle_to(offset)) <= swing_half_angle):
+		var body: PackedVector2Array = foe.melee_body_outline()
+		if _touches_body(world_sector, body):
 			foe.call("take_hit", 20 if sword else 10, player, 145.0 if sword else 90.0)
 			hit = true
 	if hit:
 		swing_hit.emit()
 	queue_redraw()
 	return true
+
+func _touches_body(sector: PackedVector2Array, body: PackedVector2Array) -> bool:
+	if not Geometry2D.intersect_polygons(sector, body).is_empty():
+		return true
+	# Polygon clipping drops zero-area intersections. Count a vertex resting
+	# on the opposite edge as contact as well, without padding either shape.
+	for vertex in sector:
+		if Geometry2D.is_point_in_polygon(vertex, body):
+			return true
+	for vertex in body:
+		if Geometry2D.is_point_in_polygon(vertex, sector):
+			return true
+	return false
 
 func barrier_ahead(origin: Vector2, direction: Vector2) -> Node2D:
 	var next := origin + direction * 9.0
@@ -160,14 +183,35 @@ func _draw() -> void:
 		draw_circle(p, 3.0, Color("ffe699"))
 	if not is_instance_valid(player):
 		return
-	var origin := to_local(player.global_position)
 	if swing_timer > 0.0:
-		var a := swing_direction.angle() - swing_half_angle
-		var b := swing_direction.angle() + swing_half_angle
-		var polygon := PackedVector2Array([origin])
-		for i in 15:
-			polygon.append(origin + Vector2.from_angle(lerpf(a, b, i / 14.0)) * swing_range)
-		draw_colored_polygon(polygon, Color(1.0, 0.90, 0.55, swing_timer * 1.45))
-		draw_arc(origin, swing_range, a, b, 16, Color(1.0, 0.95, 0.75, swing_timer * 5.0), 2.0)
+		_draw_swing()
 	if hurt_timer > 0.0 and fmod(hurt_timer, 0.14) > 0.07:
+		var origin := to_local(player.global_position)
 		draw_rect(Rect2(origin - Vector2(8, 15), Vector2(16, 21)), Color(1, 1, 1, 0.7))
+
+func _draw_swing() -> void:
+	var opacity := swing_timer / SWING_DURATION
+	var impact_pose := global_transform.affine_inverse() * swing_pose
+	draw_set_transform_matrix(impact_pose)
+	draw_colored_polygon(swing_sector, Color(1.0, 0.88, 0.60, opacity * 0.21))
+	draw_polyline(swing_sector.slice(1), Color(1.0, 0.95, 0.79, opacity * 0.85))
+	var follow_through := (1.0 - opacity) * swing_sector[-1].angle() * 0.8
+	draw_set_transform_matrix(impact_pose.rotated_local(follow_through))
+	var tip := Vector2(swing_range, 0)
+	draw_line(Vector2(4, 0), Vector2(13, 0), Color(Color("804f32"), opacity), 3)
+	if swing_weapon == "short_sword":
+		var blade := PackedVector2Array([
+			Vector2(13, -2), Vector2(swing_range - 7, -2), tip,
+			Vector2(swing_range - 7, 2), Vector2(13, 2)
+		])
+		draw_colored_polygon(blade, Color(Color("98afbe"), opacity))
+		draw_line(Vector2(14, -1), tip, Color(Color("e1edf0"), opacity))
+		draw_line(Vector2(13, -4), Vector2(13, 4), Color(Color("dab66f"), opacity), 2)
+	else:
+		var head := PackedVector2Array([
+			Vector2(11, -1), Vector2(swing_range - 9, -4), Vector2(swing_range - 1, -3),
+			tip, Vector2(swing_range - 1, 3), Vector2(swing_range - 10, 4), Vector2(11, 1)
+		])
+		draw_colored_polygon(head, Color(Color("95623e"), opacity))
+		draw_line(Vector2(17, -1), Vector2(swing_range - 3, -2), Color(Color("e2b173"), opacity), 2)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
